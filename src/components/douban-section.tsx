@@ -1,15 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { DoubanItem } from '@/lib/types';
+import { MOVIE_TAGS, TV_TAGS, normalizeDoubanCategories, type DoubanCategory } from '@/lib/douban-categories';
 import { DoubanCard } from './video-card';
-
-const MOVIE_TAGS = ['热门', '最新', '经典', '豆瓣高分', '冷门佳片', '华语', '欧美', '韩国', '日本', '动画'];
-const TV_TAGS = ['热门', '美剧', '英剧', '韩剧', '日剧', '国产剧', '港剧', '日本动画', '综艺', '纪录片'];
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 /** 与下方响应式 grid 断点一致：<640 → 3 列 / ≥640 → 4 列 / ≥768 → 6 列 / ≥1024 → 8 列 */
@@ -38,8 +36,13 @@ export function RecommendSection({ onPick }: { onPick: (title: string) => void }
   return <DoubanView onPick={onPick} />;
 }
 
-/** 豆瓣推荐：影视切换 + 标签筛选 + 分页加载 */
+/** 豆瓣推荐：内置分类或用户自定义栏目，保留本地逐步展开体验 */
 function DoubanView({ onPick }: { onPick: (title: string) => void }) {
+  const rawCategories = useAppStore((s) => s.doubanCategories);
+  const categories = useMemo(() => normalizeDoubanCategories(rawCategories), [rawCategories]);
+  const custom = categories.length > 0;
+  const first = categories[0];
+  const [activeId, setActiveId] = useState<string | null>(first?.id ?? null);
   const [type, setType] = useState<'movie' | 'tv'>('movie');
   const [tag, setTag] = useState('热门');
   const cols = useGridCols();
@@ -47,61 +50,118 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const [visibleCount, setVisibleCount] = useState(cols * 2);
 
+  const selectedCategory = categories.find((category) => category.id === activeId) ?? first;
+  const queryType = custom ? (selectedCategory?.type ?? 'movie') : type;
+  const queryTag = custom ? (selectedCategory?.tag ?? '热门') : tag;
+  const queryKeyCategory = custom ? (selectedCategory?.id ?? 'custom') : 'preset';
+
+  // 栏目被删时立即以新列表首项为当前项；清空时恢复内置默认分类。
+  useEffect(() => {
+    if (!custom) {
+      if (activeId !== null) {
+        setActiveId(null);
+        setType('movie');
+        setTag('热门');
+        setExpanded(false);
+        setVisibleCount(cols * 2);
+      }
+      return;
+    }
+    if (!categories.some((category) => category.id === activeId)) {
+      setActiveId(first.id);
+      setExpanded(false);
+      setVisibleCount(cols * 2);
+    }
+  }, [custom, categories, activeId, first, cols]);
+
   const query = useQuery({
-    queryKey: ['douban', type, tag],
-    queryFn: ({ signal }) => api.douban(type, tag, 0, 50, signal),
+    queryKey: ['douban', queryKeyCategory, queryType, queryTag],
+    queryFn: ({ signal }) => api.douban(queryType, queryTag, 0, 50, signal),
   });
 
   const tags = type === 'movie' ? MOVIE_TAGS : TV_TAGS;
   const items = query.data?.items ?? [];
   const shown = items.slice(0, visibleCount);
 
+  // 编辑当前栏目的类型或标签也属于切换查询，重新从两行开始展示。
+  useEffect(() => {
+    setExpanded(false);
+  }, [queryKeyCategory, queryType, queryTag]);
+
   // 列数随视口变化（旋转/缩放）时，未展开状态下保持“两行”
   useEffect(() => {
     if (!expanded) setVisibleCount(cols * 2);
   }, [cols, expanded]);
 
-  const switchType = (t: 'movie' | 'tv') => {
-    if (t === type) return;
-    setType(t);
-    setTag(t === 'movie' ? '热门' : '热门');
+  const switchType = (next: 'movie' | 'tv') => {
+    if (next === type) return;
+    setType(next);
+    setTag('热门');
+    setExpanded(false);
+    setVisibleCount(cols * 2);
+  };
+
+  const selectCategory = (category: DoubanCategory) => {
+    if (category.id === activeId) return;
+    setActiveId(category.id);
     setExpanded(false);
     setVisibleCount(cols * 2);
   };
 
   return (
     <section aria-label="影视推荐">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <div className="flex bg-chip rounded-lg p-0.5">
-            <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
-              电影
-            </TypeButton>
-            <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
-              剧集
-            </TypeButton>
+      {!custom && (
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <div className="flex bg-chip rounded-lg p-0.5">
+              <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
+                电影
+              </TypeButton>
+              <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
+                剧集
+              </TypeButton>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className="flex flex-wrap gap-1.5 mb-4">
-        {tags.map((t) => (
-          <button
-            key={t}
-            className={cn(
-              'px-2.5 py-1 rounded-full text-xs transition-colors',
-              t === tag ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-content hover:bg-hover'
-            )}
-            onClick={() => {
-              setTag(t);
-              setExpanded(false);
-              setVisibleCount(cols * 2);
-            }}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+      {custom ? (
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {categories.map((category) => (
+            <button
+              key={category.id}
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs transition-colors',
+                category.id === selectedCategory?.id
+                  ? 'bg-accent text-white'
+                  : 'bg-chip text-muted hover:text-content hover:bg-hover'
+              )}
+              onClick={() => selectCategory(category)}
+            >
+              {category.name}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {tags.map((t) => (
+            <button
+              key={t}
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs transition-colors',
+                t === tag ? 'bg-accent text-white' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+              )}
+              onClick={() => {
+                setTag(t);
+                setExpanded(false);
+                setVisibleCount(cols * 2);
+              }}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
 
       {query.isError ? (
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
@@ -120,7 +180,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
                 className="btn-ghost"
                 onClick={() => {
                   setExpanded(true);
-                  setVisibleCount((v) => v + 16);
+                  setVisibleCount((value) => value + 16);
                 }}
               >
                 加载更多

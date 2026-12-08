@@ -1,6 +1,6 @@
 /** 服务端上游请求工具：超时、重试、安全跳转、JSON 解析 */
 
-import { checkLiveUrlAllowed, checkUpstreamAllowed, runWithSSRFProtection } from './ssrf';
+import { allowLivePrivate, checkLiveUrlAllowed, checkUpstreamAllowed, runWithSSRFProtection } from './ssrf';
 
 export interface FetchOptions extends RequestInit {
   timeoutMs?: number;
@@ -55,6 +55,8 @@ export async function fetchUpstream(url: string, options: FetchOptions = {}): Pr
 /** 同 fetchUpstream，额外返回重定向后的最终 URL */
 export async function fetchUpstreamWithMeta(url: string, options: FetchOptions = {}): Promise<FetchResult> {
   const { timeoutMs = 8000, retries = 0, safeRedirects = true, allowPrivate = false, ...init } = options;
+  // 逐跳校验用 allowPrivate 选择直播规则；连接层放行内网还必须由部署者显式开启开关。
+  const connectAllowPrivate = allowPrivate && allowLivePrivate();
   // 外部 signal（调用方的总死线中断）与单次超时合并：任一触发即中断请求
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const signal = init.signal
@@ -66,7 +68,7 @@ export async function fetchUpstreamWithMeta(url: string, options: FetchOptions =
       if (!safeRedirects) {
         try {
           // 自动跟随也要走连接级防护：预检之后 fetch 自己跟的 3xx 同样可能进内网
-          const res = await runWithSSRFProtection({ allowPrivate }, () =>
+          const res = await runWithSSRFProtection({ allowPrivate: connectAllowPrivate }, () =>
             fetch(url, {
               ...init,
               signal,
@@ -87,7 +89,7 @@ export async function fetchUpstreamWithMeta(url: string, options: FetchOptions =
         if (!verdict.ok) {
           throw new Error(`跳转目标被拒绝: ${verdict.reason}`);
         }
-        const res = await runWithSSRFProtection({ allowPrivate }, () =>
+        const res = await runWithSSRFProtection({ allowPrivate: connectAllowPrivate }, () =>
           fetch(current, {
             ...init,
             redirect: 'manual',

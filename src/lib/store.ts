@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
+import { normalizeDoubanCategories, type DoubanCategory } from './douban-categories';
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import {
@@ -27,6 +28,8 @@ export interface AppSettings {
   recommendSource: 'douban' | 'bangumi' | 'hot-list';
   /** 用户是否在设置中主动选择过推荐数据源；为 false 时部署者的 DEFAULT_RECOMMEND_SOURCE 默认值可生效 */
   recommendSourceTouched: boolean;
+  /** 首页豆瓣自定义推荐栏目；空数组时使用内置分类 */
+  doubanCategories: DoubanCategory[];
   autoplayNext: boolean;
   /**
    * 音量放大（Web Audio 增益链，约 1.8 倍）：默认关闭。
@@ -314,6 +317,7 @@ export const useAppStore = create<AppState>()(
       doubanEnabled: true,
       recommendSource: 'douban',
       recommendSourceTouched: false,
+      doubanCategories: [],
       autoplayNext: true,
       // 音量放大默认关闭：开启后对所有音量档位整体抬高约 1.8 倍，交给用户显式选择
       volumeBoost: false,
@@ -722,15 +726,16 @@ export const useAppStore = create<AppState>()(
       storage: createJSONStorage(() => persistStorage),
       // v1：直播源新增 fromSubscription 归属字段、最近观看新增 sourceUrl。
       // 此前未声明 version，存量数据会被视为 v0 并走 migrate 补齐（缺失字段按「手动添加」处理）。
-      version: 1,
+      // v2：首页推荐新增自定义豆瓣栏目；旧快照缺失该字段时继续使用内置分类。
+      version: 2,
       migrate: (persisted, version) => {
-        const state = (persisted ?? {}) as Partial<AppState>;
+        const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (version < 1) {
-          return {
-            ...state,
-            liveSubscriptions: Array.isArray(state.liveSubscriptions) ? state.liveSubscriptions : [],
-            liveRecent: Array.isArray(state.liveRecent) ? state.liveRecent : [],
-          } as AppState;
+          state.liveSubscriptions = Array.isArray(state.liveSubscriptions) ? state.liveSubscriptions : [];
+          state.liveRecent = Array.isArray(state.liveRecent) ? state.liveRecent : [];
+        }
+        if (version < 2) {
+          state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
         return state as AppState;
       },
@@ -755,6 +760,7 @@ export const useAppStore = create<AppState>()(
         doubanEnabled: s.doubanEnabled,
         recommendSource: s.recommendSource,
         recommendSourceTouched: s.recommendSourceTouched,
+        doubanCategories: s.doubanCategories,
         autoplayNext: s.autoplayNext,
         volumeBoost: s.volumeBoost,
         miniProgressBar: s.miniProgressBar,

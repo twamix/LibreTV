@@ -34,6 +34,19 @@ beforeEach(() => {
     liveRecent: [],
     yellowFilter: false,
     autoSelectRun: false,
+    doubanCategories: [],
+  });
+});
+
+describe('豆瓣推荐栏目设置', () => {
+  it('默认使用内置分类，且可通过 updateSettings 保存自定义栏目', () => {
+    expect(store().doubanCategories).toEqual([]);
+    store().updateSettings({
+      doubanCategories: [{ id: 'mystery', name: '悬疑电影', type: 'movie', tag: '悬疑' }],
+    });
+    expect(store().doubanCategories).toEqual([
+      { id: 'mystery', name: '悬疑电影', type: 'movie', tag: '悬疑' },
+    ]);
   });
 });
 

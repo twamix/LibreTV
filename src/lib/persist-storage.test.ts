@@ -237,7 +237,39 @@ describe('多标签配置持久化', () => {
     a.flush();
     expect(saved().autoplayNext).toBe(false);
     expect(saved().customAPIs).toEqual(sources);
-    expect(JSON.parse(disk.get(KEY)!).version).toBe(1);
+    expect(JSON.parse(disk.get(KEY)!).version).toBe(2);
+  });
+
+  it.each([0, 1])('v%s 配置迁移会补齐推荐栏目且保留其他设置', async (version) => {
+    disk.set(
+      KEY,
+      JSON.stringify({
+        version,
+        state: {
+          customAPIs: sources,
+          selectedKeys: sources.map((source) => source.key),
+          sourceHealth: {},
+          adFilter: false,
+          doubanCategories: [{ id: 'valid', name: '  悬疑  ', type: 'tv', tag: '  悬疑  ' }, { name: '', tag: '空' }],
+        },
+      })
+    );
+
+    const tab = await openTab();
+    expect(tab.store.getState().doubanCategories).toEqual([
+      { id: 'valid', name: '悬疑', type: 'tv', tag: '悬疑' },
+    ]);
+    expect(tab.store.getState().adFilter).toBe(false);
+    expect(tab.store.getState().liveSubscriptions).toEqual([]);
+    tab.flush();
+    expect(JSON.parse(disk.get(KEY)!).version).toBe(2);
+  });
+
+  it('损坏的推荐栏目迁移为空列表而不影响其余设置', async () => {
+    disk.set(KEY, JSON.stringify({ version: 1, state: { adFilter: false, doubanCategories: 'bad data' } }));
+    const tab = await openTab();
+    expect(tab.store.getState().doubanCategories).toEqual([]);
+    expect(tab.store.getState().adFilter).toBe(false);
   });
 
   it('本标签 flush 同步新基线后，后续普通更新仍保留远端源', async () => {

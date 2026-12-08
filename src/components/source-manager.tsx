@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Drawer } from './drawer';
-import { Dropdown } from './dropdown';
+import { Dropdown, type DropdownOption } from './dropdown';
 import {
   allLiveSources,
   isSourceDisabled,
@@ -25,6 +25,12 @@ import { clearVideoCache, getCacheSummary, loadCacheSettings, saveCacheSettings,
 import { LiveSourceManager } from './live-source-manager';
 import type { SourceConfig } from '@/lib/types';
 import { FilterTabs, VOD_FILTERS, type VodFilter } from './filter-tabs';
+import {
+  DOUBAN_NAME_MAX_LENGTH,
+  DOUBAN_TAG_MAX_LENGTH,
+  MAX_DOUBAN_CATEGORIES,
+  type DoubanCategory,
+} from '@/lib/douban-categories';
 
 /**
  * 设置抽屉：顶部 Tab 分类（点播源 / 直播源 / 播放设置 / 订阅与配置），
@@ -525,6 +531,7 @@ export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose:
                 { value: 'hot-list', label: '影视榜单（豆瓣周榜/百度热播）', hint: '60s 聚合榜单' },
               ]}
             />
+            <DoubanCategoryEditor />
           </div>
         </section>
         {store.adultConfigured && (
@@ -540,6 +547,127 @@ export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose:
       </>
       )}
     </Drawer>
+  );
+}
+
+const DOUBAN_TYPE_OPTIONS: DropdownOption[] = [
+  { value: 'movie', label: '电影' },
+  { value: 'tv', label: '剧集' },
+];
+
+/** 首页豆瓣推荐栏目编辑器；空名称/标签可暂存，首页只展示填写完整的栏目。 */
+function DoubanCategoryEditor() {
+  const categories = useAppStore((s) => s.doubanCategories);
+  const updateSettings = useAppStore((s) => s.updateSettings);
+  const replace = (next: DoubanCategory[]) => updateSettings({ doubanCategories: next });
+  const patchAt = (index: number, patch: Partial<DoubanCategory>) =>
+    replace(categories.map((category, i) => (i === index ? { ...category, ...patch } : category)));
+
+  const add = () => {
+    if (categories.length >= MAX_DOUBAN_CATEGORIES) return;
+    replace([
+      ...categories,
+      {
+        id: `category-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: '',
+        type: 'movie',
+        tag: '',
+      },
+    ]);
+  };
+
+  const move = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= categories.length) return;
+    const next = [...categories];
+    [next[index], next[target]] = [next[target], next[index]];
+    replace(next);
+  };
+
+  return (
+    <div className="rounded-lg border border-line bg-card/50 p-2.5 space-y-2">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-xs font-medium text-content">自定义豆瓣推荐栏目</p>
+          <p className="text-[10px] text-faint mt-0.5">设置后替换首页内置标签；清空后恢复内置分类</p>
+        </div>
+        <button
+          type="button"
+          className="btn-ghost btn-sm shrink-0 disabled:opacity-40"
+          aria-label="添加豆瓣栏目"
+          onClick={add}
+          disabled={categories.length >= MAX_DOUBAN_CATEGORIES}
+        >
+          添加
+        </button>
+      </div>
+
+      {categories.length === 0 ? (
+        <p className="text-[10px] text-faint">当前使用内置分类（热门 / 华语 / 韩国 / 美剧 …）</p>
+      ) : (
+        <div className="space-y-1.5">
+          {categories.map((category, index) => (
+            <div key={category.id} className="flex items-center gap-1 rounded-md bg-surface/60 p-1">
+              <input
+                className="input !py-1 !px-2 !rounded-md text-xs w-20 shrink-0"
+                aria-label={`栏目 ${index + 1} 名称`}
+                placeholder="栏目名"
+                maxLength={DOUBAN_NAME_MAX_LENGTH}
+                value={category.name}
+                onChange={(event) => patchAt(index, { name: event.target.value })}
+              />
+              <Dropdown
+                value={category.type}
+                onChange={(value) => patchAt(index, { type: value === 'tv' ? 'tv' : 'movie' })}
+                options={DOUBAN_TYPE_OPTIONS}
+                ariaLabel={`栏目 ${index + 1} 类型`}
+                className="w-16 shrink-0 [&>button]:!py-1 [&>button]:!px-1.5 [&>button]:!text-xs [&>button]:!rounded-md"
+              />
+              <input
+                className="input !py-1 !px-2 !rounded-md text-xs flex-1 min-w-0"
+                aria-label={`栏目 ${index + 1} 豆瓣标签`}
+                placeholder="豆瓣标签"
+                maxLength={DOUBAN_TAG_MAX_LENGTH}
+                value={category.tag}
+                onChange={(event) => patchAt(index, { tag: event.target.value })}
+              />
+              <button
+                type="button"
+                className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted transition-colors hover:bg-hover hover:text-content disabled:opacity-30"
+                aria-label={`栏目 ${index + 1} 上移`}
+                onClick={() => move(index, -1)}
+                disabled={index === 0}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted transition-colors hover:bg-hover hover:text-content disabled:opacity-30"
+                aria-label={`栏目 ${index + 1} 下移`}
+                onClick={() => move(index, 1)}
+                disabled={index === categories.length - 1}
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                aria-label={`删除栏目 ${index + 1}`}
+                onClick={() => replace(categories.filter((_, i) => i !== index))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {categories.length > 0 && (
+        <button type="button" className="text-[10px] text-muted hover:text-content" onClick={() => replace([])}>
+          清空并恢复内置分类
+        </button>
+      )}
+    </div>
   );
 }
 
