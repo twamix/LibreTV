@@ -324,8 +324,9 @@ export const useAppStore = create<AppState>()(
       doubanEnabled: true,
       recommendSource: 'douban',
       recommendSourceTouched: false,
-      // 默认保持现有观感：推荐排序 = 推荐度，不主动打源站做可看检测
-      doubanSort: 'recommend',
+      // 默认按最近更新：剧荒时「最近在更新什么」比「推荐度」更有用；
+      // 想按评分挑片的用户可在设置里切回「按推荐度」
+      doubanSort: 'time',
       availabilityCheck: false,
       doubanCategories: [],
       autoplayNext: true,
@@ -737,7 +738,9 @@ export const useAppStore = create<AppState>()(
       // v1：直播源新增 fromSubscription 归属字段、最近观看新增 sourceUrl。
       // 此前未声明 version，存量数据会被视为 v0 并走 migrate 补齐（缺失字段按「手动添加」处理）。
       // v2：首页推荐新增自定义豆瓣栏目；旧快照缺失该字段时继续使用内置分类。
-      version: 2,
+      // v3：豆瓣排序默认值由「推荐度」改为「最近更新」。v2 的快照里存的是当时的默认值
+      //     recommend，不重置的话新默认对已存在的浏览器不生效。
+      version: 3,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (version < 1) {
@@ -746,6 +749,9 @@ export const useAppStore = create<AppState>()(
         }
         if (version < 2) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
+        }
+        if (version < 3) {
+          state.doubanSort = 'time';
         }
         return state as AppState;
       },

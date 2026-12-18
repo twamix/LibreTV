@@ -237,7 +237,7 @@ describe('多标签配置持久化', () => {
     a.flush();
     expect(saved().autoplayNext).toBe(false);
     expect(saved().customAPIs).toEqual(sources);
-    expect(JSON.parse(disk.get(KEY)!).version).toBe(2);
+    expect(JSON.parse(disk.get(KEY)!).version).toBe(3);
   });
 
   it.each([0, 1])('v%s 配置迁移会补齐推荐栏目且保留其他设置', async (version) => {
@@ -262,7 +262,7 @@ describe('多标签配置持久化', () => {
     expect(tab.store.getState().adFilter).toBe(false);
     expect(tab.store.getState().liveSubscriptions).toEqual([]);
     tab.flush();
-    expect(JSON.parse(disk.get(KEY)!).version).toBe(2);
+    expect(JSON.parse(disk.get(KEY)!).version).toBe(3);
   });
 
   it('损坏的推荐栏目迁移为空列表而不影响其余设置', async () => {

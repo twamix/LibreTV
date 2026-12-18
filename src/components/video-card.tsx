@@ -569,9 +569,6 @@ export function DoubanCard({
             未收录
           </span>
         ) : null}
-        {item.isNew && (
-          <span className="absolute top-1.5 left-1.5 tag bg-accent/90 text-white font-medium">更新</span>
-        )}
       </div>
       <div className="p-2">
         <div className="text-xs font-medium text-content truncate" title={item.title}>
