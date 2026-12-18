@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cleanDescription,
   extractEpisodesFromPlayUrl,
   extractM3u8FromText,
   filterAdultResults,
@@ -218,6 +219,40 @@ describe('isRelevant', () => {
     expect(isRelevant('爸爸去哪儿第三季', '爸爸去哪儿')).toBe(true);
   });
 
+  it('中文关键词不能命中更长的词：金哲 ≠ 金哲豪', () => {
+    // 实测：搜「金哲」被体育赛事条目污染（「CBA常规赛 …（金哲豪）」），
+    // 因为中文没有词边界，纯子串匹配会把另一个人的名字当成命中。
+    expect(isRelevant('CBA常规赛 浙江稠州金租vs宁波町渥 20231031（金哲豪）', '金哲')).toBe(false);
+    expect(isRelevant('金哲豪 20分10篮板', '金哲')).toBe(false);
+    expect(isRelevant('篮球 金哲豪集锦', '金哲')).toBe(false);
+    // 反向同理：搜索短词时不能被更长的片名或人名带偏
+    expect(isRelevant('金刚狼', '金刚')).toBe(false);
+    expect(isRelevant('某剧 金哲主演', '金哲')).toBe(false);
+  });
+
+  it('中文关键词前后紧贴英文/数字/标点仍按命中处理', () => {
+    expect(isRelevant('金哲', '金哲')).toBe(true);
+    expect(isRelevant('【金哲】解说', '金哲')).toBe(true);
+    expect(isRelevant('金哲 2023', '金哲')).toBe(true);
+    expect(isRelevant('The 金哲 Show', '金哲')).toBe(true);
+  });
+
+  it('片名后跟通用后缀（季数/解说/花絮等）不因中文边界被误杀', () => {
+    expect(isRelevant('异能都市第二季', '异能都市')).toBe(true);
+    expect(isRelevant('异能都市【影视解说】', '异能都市')).toBe(true);
+    expect(isRelevant('异能都市 花絮', '异能都市')).toBe(true);
+    expect(isRelevant('异能都市未删减版', '异能都市')).toBe(true);
+  });
+
+  it('只记得半个片名时仍能搜到完整标题', () => {
+    // 中文边界规则按「跟随的是不是通用后缀」判断，不是按长度：
+    // 输「可疑」要能找到「可疑片」，而输「金哲」不应被「金哲豪」带偏。
+    expect(isRelevant('可疑片', '可疑')).toBe(true);
+    expect(isRelevant('重生之都市修仙', '重生')).toBe(true);
+    expect(isRelevant('某剧电影版', '某剧')).toBe(true);
+    expect(isRelevant('某剧之决战', '某剧')).toBe(true);
+  });
+
   it('多词查询放宽为每个词都命中', () => {
     expect(isRelevant('钢铁侠', '钢铁侠 2008')).toBe(false);
     expect(isRelevant('钢铁侠 Iron Man 2008', '钢铁侠 2008')).toBe(true);
@@ -296,5 +331,40 @@ describe('filterRelevantResults', () => {
         '赛博朋克：边缘行者 2'
       )
     ).toEqual([relevant]);
+  });
+});
+
+describe('cleanDescription', () => {
+  it('剥掉段落标签并保留换行', () => {
+    expect(cleanDescription('<p>第一段</p><p>第二段</p>')).toBe('第一段\n第二段');
+    expect(cleanDescription('甲<br/>乙<br />丙')).toBe('甲\n乙\n丙');
+  });
+
+  it('实测样本：带全角缩进与 <br/> 的 HTML 简介', () => {
+    // 取自 cj.lziapi.com 的真实 vod_content：20 条里 19 条是这种富文本
+    const raw = '<p>　　该剧改编自猫腻同名畅销小说。<br/>　　范闲接手内库。</p>';
+    expect(cleanDescription(raw)).toBe('该剧改编自猫腻同名畅销小说。\n范闲接手内库。');
+  });
+
+  it('还原 HTML 实体', () => {
+    expect(cleanDescription('&nbsp;开头&amp;结尾&quot;引号&quot;')).toBe('开头&结尾"引号"');
+    expect(cleanDescription('&#39;单引号&#39;')).toBe("'单引号'");
+    expect(cleanDescription('&#x4e2d;文')).toBe('中文');
+  });
+
+  it('行内标签用空格分隔，避免词语粘连', () => {
+    expect(cleanDescription('简介<b>内容</b>')).toBe('简介 内容');
+  });
+
+  it('空内容与纯标签返回 undefined（不留空字符串占位）', () => {
+    expect(cleanDescription('')).toBeUndefined();
+    expect(cleanDescription('   ')).toBeUndefined();
+    expect(cleanDescription('<p></p>')).toBeUndefined();
+    expect(cleanDescription(null)).toBeUndefined();
+    expect(cleanDescription(123)).toBeUndefined();
+  });
+
+  it('普通文本原样保留', () => {
+    expect(cleanDescription('没有标签的简介')).toBe('没有标签的简介');
   });
 });

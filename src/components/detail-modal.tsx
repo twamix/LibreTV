@@ -192,7 +192,9 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                     </div>
                   )}
                   {info?.desc && (
-                    <p className="text-sm text-muted leading-relaxed line-clamp-3">{info.desc}</p>
+                    // 完整显示简介：不再 line-clamp 截断，段落换行用 whitespace-pre-line 保留。
+                    // 弹窗内容区本身可滚动（max-h-[92dvh] + overflow-y-auto），长简介不会撑破布局。
+                    <p className="text-sm text-muted leading-relaxed whitespace-pre-line">{info.desc}</p>
                   )}
                 </div>
               </div>

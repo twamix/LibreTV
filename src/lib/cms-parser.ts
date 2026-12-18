@@ -103,7 +103,7 @@ export function parseDetail(
     videoInfo: {
       title: str(vod.vod_name),
       cover: str(vod.vod_pic),
-      desc: str(vod.vod_content),
+      desc: cleanDescription(vod.vod_content),
       typeName: str(vod.type_name),
       year: str(vod.vod_year),
       area: str(vod.vod_area),
@@ -120,6 +120,45 @@ export function parseDetail(
 function str(v: unknown): string | undefined {
   const s = typeof v === 'string' ? v.trim() : '';
   return s || undefined;
+}
+
+/**
+ * 清洗采集站简介里的 HTML/实体，并合并多余空白。
+ *
+ * `vod_content` 由各站自由填写，实测大量条目直接塞了富文本：
+ * `<p>…</p><br/>　　下一段`（cj.lziapi.com 20 条里 19 条如此）。
+ * 原样显示会在界面上露出标签，因此先做最小可用的转换：
+ * - `<br>` / `</p>` 视为换行（否则整段会挤成一行，丢掉分段）
+ * - 其余标签直接剥掉
+ * - 还原常见 HTML 实体（`&nbsp;` `&amp;` 等）
+ * - 全角空格与连续空白合并，去掉段首段尾空白与空行
+ */
+export function cleanDescription(raw: unknown): string | undefined {
+  const text = typeof raw === 'string' ? raw : '';
+  if (!text.trim()) return undefined;
+  const converted = text
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|h[1-6]|tr)\s*>/gi, '\n')
+    // 行内标签留一个空格：`简介<b>内容</b>` 直接剥掉会粘成「简介内容」，
+    // 而源站本意是两个词。块级标签上面已转成换行，这里只剩行内标签。
+    .replace(/<[^>]+>/g, ' ')
+    // 常见实体：数字实体与命名实体各处理一批，避免把「&#39;」这类残留原样显示
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&');
+  const lines = converted
+    // 全角空格与制表符归为普通空格，段首缩进在网页排版里没有意义
+    .replace(/[\u3000\t]+/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/[ ]{2,}/g, ' ').trim())
+    .filter(Boolean);
+  const result = lines.join('\n').trim();
+  return result || undefined;
 }
 
 /**
@@ -151,7 +190,7 @@ export function parseDetailPageHtml(
     episodes,
     videoInfo: {
       title: titleMatch ? titleMatch[1].trim() : undefined,
-      desc: descMatch ? descMatch[1].replace(/<[^>]+>/g, ' ').trim() : undefined,
+      desc: descMatch ? cleanDescription(descMatch[1]) : undefined,
       sourceKey: source.key,
       sourceName: source.name,
       sourceUrl: source.url,
@@ -220,15 +259,51 @@ function parseSeasonSuffix(
   return { base: match[1], season, explicit: Boolean(explicit) };
 }
 
-/** 数字必须完整命中，避免第 2 季误匹配 12 或 20。 */
+/** 是否为 CJK 统一表意文字（决定关键词边界按「词」还是按「字」看） */
+function isCjk(ch: string): boolean {
+  return /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/u.test(ch);
+}
+
+/**
+ * 关键词之后允许**直接**跟随的 CJK 片段：品类/续作/版本类通用后缀。
+ *
+ * 中文没有词边界。同一个「关键词紧贴汉字」的形态，既可能是合理的结果
+ * （「可疑」→「可疑片」是用户只记得半个片名），也可能是噪音
+ * （「金哲」→「…（金哲豪）」，命中球赛里另一个人的名字）。
+ * 二者在字符串上无法区分，因此不按「长度」判断，改看**跟随的是不是通用后缀**：
+ * 是品类词（片/剧/电影/动漫…）、续作标记（之…/第二季）、衍生形态（…版）就放行，
+ * 否则视为更长的人名或无关词，不算命中。
+ *
+ * 归一化会先剥掉标点，所以 `【影视解说】`、`[电影解说]` 到这里已是 `影视解说`
+ * `电影解说`，按无边界前缀匹配即可。
+ */
+const CJK_CONTINUATION =
+  /^(?:[之片剧版篇传记]|第\s*[0-9一二三四五六七八九十百]+\s*[季集期]|电影|动漫|动画|电视剧|综艺|纪录|记录|解说|影视|花絮|预告|特辑|彩蛋|幕后|国语|粤语|英语|日语|韩语|粤配|国配|高清|超清|蓝光|完整|未删减|中字|字幕|合集|全集|篇|季)/u;
+
+/**
+ * 关键词是否在标题中构成独立命中。
+ *
+ * 两条边界规则：
+ * - 数字：必须完整命中，避免「第 2 季」误匹配 12 或 20（既有行为）；
+ * - 中文：关键词首/尾是汉字时，紧邻的汉字意味着这是一个更长的词
+ *   （「金哲」≠「金哲豪」、「金刚」≠「金刚狼」），除非跟的是通用后缀。
+ */
 function includesKeyword(title: string, keyword: string): boolean {
   if (!title || !keyword) return false;
+  const headCjk = isCjk(keyword[0] ?? '');
+  const tailCjk = isCjk(keyword[keyword.length - 1] ?? '');
   let index = title.indexOf(keyword);
   while (index >= 0) {
     const before = title[index - 1] ?? '';
     const after = title[index + keyword.length] ?? '';
-    if ((!/^\d/u.test(keyword) || !/\d/u.test(before)) &&
-        (!/\d$/u.test(keyword) || !/\d/u.test(after))) return true;
+    const digitOk =
+      (!/^\d/u.test(keyword) || !/\d/u.test(before)) &&
+      (!/\d$/u.test(keyword) || !/\d/u.test(after));
+    const leftOk = !(headCjk && isCjk(before));
+    const rightOk =
+      !(tailCjk && isCjk(after)) ||
+      CJK_CONTINUATION.test(title.slice(index + keyword.length));
+    if (digitOk && leftOk && rightOk) return true;
     index = title.indexOf(keyword, index + 1);
   }
   return false;
