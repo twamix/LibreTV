@@ -497,8 +497,23 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
   );
 }
 
-/** 豆瓣推荐卡片（无来源徽章，点击直接搜索） */
-export function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
+/**
+ * 豆瓣推荐卡片（无来源徽章，点击直接搜索）。
+ *
+ * `available` 三态：undefined=未检测（不渲染徽章）/ true=能在已选源搜到 / false=搜不到。
+ * 只有用户开启「可看检测」后才会出现，未开启时与改动前完全一致。
+ */
+export function DoubanCard({
+  item,
+  onClick,
+  available,
+  checking,
+}: {
+  item: { title: string; cover: string; rating?: string; episodesInfo?: string; isNew?: boolean };
+  onClick: () => void;
+  available?: boolean;
+  checking?: boolean;
+}) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   // 降级链（内置代理 → cmliussss 镜像 → 原址）由 SmartImage 统一处理，
@@ -539,11 +554,35 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
             ★ {item.rating}
           </span>
         )}
+        {/* 可看徽章压在封面底部：不占用标题区的垂直空间，窄屏也不挤 */}
+        {checking ? (
+          <span className="absolute bottom-1.5 left-1.5 tag bg-black/60 text-white/70">检测中</span>
+        ) : available === true ? (
+          <span
+            className="absolute bottom-1.5 left-1.5 tag bg-black/70 text-emerald-400 font-medium"
+            title="已选点播源里能搜到"
+          >
+            可看
+          </span>
+        ) : available === false ? (
+          <span className="absolute bottom-1.5 left-1.5 tag bg-black/60 text-white/50" title="已选点播源里都没搜到">
+            未收录
+          </span>
+        ) : null}
+        {item.isNew && (
+          <span className="absolute top-1.5 left-1.5 tag bg-accent/90 text-white font-medium">更新</span>
+        )}
       </div>
       <div className="p-2">
         <div className="text-xs font-medium text-content truncate" title={item.title}>
           {item.title}
         </div>
+        {/* 集数进度只在豆瓣 sort=time 时稳定返回，其余数据源自动隐藏 */}
+        {item.episodesInfo && (
+          <div className="text-[11px] text-faint truncate mt-0.5" title={item.episodesInfo}>
+            {item.episodesInfo}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
+import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome, DoubanSort } from './types';
 import { normalizeDoubanCategories, type DoubanCategory } from './douban-categories';
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
@@ -28,6 +28,13 @@ export interface AppSettings {
   recommendSource: 'douban' | 'bangumi' | 'hot-list';
   /** 用户是否在设置中主动选择过推荐数据源；为 false 时部署者的 DEFAULT_RECOMMEND_SOURCE 默认值可生效 */
   recommendSourceTouched: boolean;
+  /**
+   * 豆瓣推荐排序：recommend 按推荐度（评分覆盖高，默认）/ time 按最近更新
+   * （集数进度与「最近更新」徽章覆盖高，评分覆盖低——豆瓣实测两者互斥）。
+   */
+  doubanSort: DoubanSort;
+  /** 首页豆瓣卡片是否显示「可看」徽章（用户点开关后才批量检测，不默认打源站） */
+  availabilityCheck: boolean;
   /** 首页豆瓣自定义推荐栏目；空数组时使用内置分类 */
   doubanCategories: DoubanCategory[];
   autoplayNext: boolean;
@@ -317,6 +324,9 @@ export const useAppStore = create<AppState>()(
       doubanEnabled: true,
       recommendSource: 'douban',
       recommendSourceTouched: false,
+      // 默认保持现有观感：推荐排序 = 推荐度，不主动打源站做可看检测
+      doubanSort: 'recommend',
+      availabilityCheck: false,
       doubanCategories: [],
       autoplayNext: true,
       // 音量放大默认关闭：开启后对所有音量档位整体抬高约 1.8 倍，交给用户显式选择
@@ -760,6 +770,8 @@ export const useAppStore = create<AppState>()(
         doubanEnabled: s.doubanEnabled,
         recommendSource: s.recommendSource,
         recommendSourceTouched: s.recommendSourceTouched,
+        doubanSort: s.doubanSort,
+        availabilityCheck: s.availabilityCheck,
         doubanCategories: s.doubanCategories,
         autoplayNext: s.autoplayNext,
         volumeBoost: s.volumeBoost,

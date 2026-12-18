@@ -531,6 +531,26 @@ export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose:
                 { value: 'hot-list', label: '影视榜单（豆瓣周榜/百度热播）', hint: '60s 聚合榜单' },
               ]}
             />
+            {/* 仅豆瓣数据源有这两种排序；Bangumi / 榜单的排序由各自接口决定 */}
+            {store.recommendSource === 'douban' && (
+              <>
+                <SelectRow
+                  label="豆瓣排序"
+                  value={store.doubanSort}
+                  onChange={(v) => store.updateSettings({ doubanSort: v as 'recommend' | 'time' })}
+                  options={[
+                    { value: 'recommend', label: '按推荐度', hint: '评分完整，适合直接挑片' },
+                    { value: 'time', label: '按最近更新', hint: '显示更新集数，评分较少' },
+                  ]}
+                />
+                <ToggleRow
+                  label="显示「可看」标记"
+                  description="在推荐卡片上标出能否在已选点播源搜到。开启后会对可见卡片逐条搜索已选源，首次打开稍慢"
+                  checked={store.availabilityCheck}
+                  onChange={(v) => store.updateSettings({ availabilityCheck: v })}
+                />
+              </>
+            )}
             <DoubanCategoryEditor />
           </div>
         </section>

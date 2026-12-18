@@ -51,6 +51,22 @@ export interface DoubanItem {
   cover: string;
   rating?: string;
   isTv?: boolean;
+  /**
+   * 集数/放送进度原文（豆瓣 `episodes_info`）：`更新至10集` / `24集全` / `完结`。
+   * 只有「最近更新」排序下才稳定返回；其余数据源不填，卡片上自动隐藏。
+   */
+  episodesInfo?: string;
+  /** 豆瓣标记为近期有新内容（`is_new`），用于「最近更新」下高亮 */
+  isNew?: boolean;
+}
+
+/** 豆瓣推荐排序：推荐（默认，评分覆盖高）/ 最近更新（episodes_info + is_new 覆盖高） */
+export type DoubanSort = 'recommend' | 'time';
+
+/** 首页推荐「可看性」检测结果（该标题能否在已选点播源里搜到） */
+export interface AvailabilityResult {
+  title: string;
+  available: boolean;
 }
 
 export interface SourceSearchOutcome {

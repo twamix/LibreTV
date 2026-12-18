@@ -1,6 +1,6 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, DoubanSort, AvailabilityResult } from './types';
 
 /**
  * 客户端 API 封装。设置类接口返回 401/503 时触发全局事件打开设置解锁框
@@ -124,10 +124,39 @@ export const api = {
     return request<VideoDetail>(`/api/detail?${sp.toString()}`, { signal });
   },
 
-  douban: (type: 'movie' | 'tv', tag: string, pageStart: number, pageSize: number, signal?: AbortSignal) => {
-    const sp = new URLSearchParams({ type, tag, pageStart: String(pageStart), pageSize: String(pageSize) });
+  /**
+   * 豆瓣推荐。sort=time 拉「最近更新」（带集数进度），默认 recommend 按推荐度。
+   * 豆瓣只有这两种排序可用（top 实测返回空）。
+   */
+  douban: (
+    type: 'movie' | 'tv',
+    tag: string,
+    pageStart: number,
+    pageSize: number,
+    sort: DoubanSort = 'recommend',
+    signal?: AbortSignal
+  ) => {
+    const sp = new URLSearchParams({
+      type,
+      tag,
+      pageStart: String(pageStart),
+      pageSize: String(pageSize),
+      sort,
+    });
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
+
+  /**
+   * 批量判断豆瓣条目能否在给定点播源里搜到（「可看」标记）。
+   * 属浏览功能，不需要设置解锁；服务端并发受控，单批上限 30 条。
+   */
+  availability: (titles: string[], sources: SourceConfig[], signal?: AbortSignal) =>
+    request<{ results: AvailabilityResult[] }>('/api/douban/availability', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ titles, sources }),
+      signal,
+    }),
 
   /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */
   bangumiCalendar: (signal?: AbortSignal) => request<BangumiCalendarResponse>('/api/bangumi/calendar', { signal }),
